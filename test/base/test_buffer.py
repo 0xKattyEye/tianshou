@@ -908,6 +908,40 @@ def test_segtree() -> None:
         assert naive[:index].sum() <= scalar <= naive[: index + 1].sum()
 
 
+def test_segtree_scalar_index_types() -> None:
+    tree = SegmentTree(4)
+    tree[np.int64(0)] = 1.5
+    tree[np.int32(1)] = np.float16(2.5)
+    tree[np.uint64(2)] = 3.5
+    tree[np.array(3)] = 4.5
+    assert np.allclose(tree.reduce(), 12.0)
+    assert tree[np.int64(0)] == pytest.approx(1.5)
+    assert tree[1] == pytest.approx(2.5)
+    assert tree[2] == pytest.approx(3.5)
+    assert tree[3] == pytest.approx(4.5)
+    tree[np.array(1)] = np.array(6.0)
+    assert tree.reduce() == pytest.approx(15.5)
+    with pytest.raises(TypeError):
+        tree[True] = 1.0
+    with pytest.raises(TypeError):
+        tree[np.bool_(False)] = 1.0  # type: ignore[index]
+
+
+@pytest.mark.parametrize("size", [1, 3, 4, 5, 8])
+def test_segtree_reduce_slice_bounds(size: int) -> None:
+    values = np.arange(1, size + 1, dtype=np.float64)
+    tree = SegmentTree(size)
+    tree[np.arange(size)] = values
+
+    bounds = [-size - 3, -size, -size + 1, -2, -1, 0, 1, size - 1, size, size + 3]
+    starts: list[int | np.integer] = [*bounds, np.int64(-1), np.int64(0), np.int64(2)]
+    ends: list[int | np.integer | None] = [*bounds, None, np.int64(-1), np.int64(size)]
+    for start in starts:
+        for end in ends:
+            expected = float(values[int(start) : None if end is None else int(end)].sum())
+            assert tree.reduce(start, end) == pytest.approx(expected)
+
+
 def test_pickle() -> None:
     size = 100
     vbuf = ReplayBuffer(size, stack_num=2)

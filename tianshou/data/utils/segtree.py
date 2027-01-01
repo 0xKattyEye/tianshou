@@ -47,11 +47,15 @@ class SegmentTree:
     def __len__(self) -> int:
         return self._size
 
-    def __getitem__(self, index: int | np.ndarray) -> float | np.ndarray:
+    def __getitem__(self, index: int | np.integer | np.ndarray) -> float | np.ndarray:
         """Return self[index]."""
         return self._value[index + self._bound]
 
-    def __setitem__(self, index: int | np.ndarray, value: float | np.ndarray) -> None:
+    def __setitem__(
+        self,
+        index: int | np.integer | np.ndarray,
+        value: float | np.integer | np.floating | np.ndarray,
+    ) -> None:
         """Update values in segment tree.
 
         Duplicate values in ``index`` are handled by numpy: later index
@@ -63,28 +67,35 @@ class SegmentTree:
             >>> print(a)
             [6 7 3 4]
         """
-        if isinstance(index, int):
-            index, value = np.array([index]), np.array([value])
+        if isinstance(index, bool | np.bool_):
+            raise TypeError("SegmentTree index must be an integer or integer array, not bool.")
+        if isinstance(index, int | np.integer):
+            index = np.array([int(index)], dtype=np.int64)
+            value = np.array([value])
+        elif isinstance(index, np.ndarray) and index.ndim == 0:
+            index = np.atleast_1d(index)
+            value = np.atleast_1d(value)
         assert np.all(index >= 0)
         assert np.all(index < self._size)
-        values = (
-            _to_numba_array(value) if isinstance(value, np.ndarray) else _to_numba_scalar(value)
-        )
+        values: np.ndarray | float | np.floating | np.integer
+        if isinstance(value, np.ndarray):
+            values = _to_numba_array(value)
+        elif isinstance(value, np.floating | np.integer) and not isinstance(value, np.float16):
+            values = value
+        else:
+            values = _to_numba_scalar(value)
         _setitem(self._value, self._min, index + self._bound, values)
 
     def min_positive(self) -> float:
         """Return the smallest positive leaf, or infinity if there is none."""
         return self._min[1]
 
-    def reduce(self, start: int = 0, end: int | None = None) -> float:
+    def reduce(self, start: int | np.integer = 0, end: int | np.integer | None = None) -> float:
         """Return operation(value[start:end])."""
         if start == 0 and end is None:
             return self._value[1]
-        if end is None:
-            end = self._size
-        if end < 0:
-            end += self._size
-        return _reduce(self._value, start + self._bound - 1, end + self._bound)
+        start_idx, end_idx, _ = slice(start, end).indices(self._size)
+        return _reduce(self._value, start_idx + self._bound - 1, end_idx + self._bound)
 
     def get_prefix_sum_idx(self, value: float | np.ndarray) -> int | np.ndarray:
         r"""Find the index with given value.
@@ -120,7 +131,12 @@ class SegmentTree:
 
 
 @njit
-def _setitem(tree: np.ndarray, minima: np.ndarray, index: np.ndarray, value: np.ndarray) -> None:
+def _setitem(
+    tree: np.ndarray,
+    minima: np.ndarray,
+    index: np.ndarray,
+    value: np.ndarray | float | np.floating | np.integer,
+) -> None:
     tree[index] = value
     for node in index:
         minima[node] = tree[node] if tree[node] > 0 else np.inf
