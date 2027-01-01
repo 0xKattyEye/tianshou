@@ -69,8 +69,9 @@ class PettingZooEnv(AECEnv, ABC):
 
     def reset(self, *args: Any, **kwargs: Any) -> tuple[dict, dict]:
         self.env.reset(*args, **kwargs)
+        self.rewards = [0] * len(self.agents)
 
-        observation, reward, terminated, truncated, info = self.env.last(self)
+        observation, reward, terminated, truncated, info = self.env.last()
 
         if isinstance(observation, dict) and "action_mask" in observation:
             observation_dict = {
@@ -116,7 +117,7 @@ class PettingZooEnv(AECEnv, ABC):
 
         for agent_id, reward in self.env.rewards.items():
             self.rewards[self.agent_idx[agent_id]] = reward
-        return obs, self.rewards, term, trunc, info
+        return obs, self.rewards.copy(), term, trunc, info
 
     def close(self) -> None:
         self.env.close()
