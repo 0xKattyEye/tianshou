@@ -438,13 +438,14 @@ class EnvFactory(ToStringMixin, ABC):
             return lambda random_seed=self._next_seed(rng): self.create_env(mode, seed=random_seed)  # type: ignore
 
         # create the vectorized environment, seeded appropriately
+        actual_num_envs = 1 if mode == EnvMode.WATCH else num_envs
         if mode == EnvMode.WATCH:
             venv = VectorEnvType.DUMMY.create_venv([create_factory_fn()])
         else:
-            venv = self.venv_type.create_venv([create_factory_fn() for _ in range(num_envs)])
+            venv = self.venv_type.create_venv([create_factory_fn() for _ in range(actual_num_envs)])
 
         # seed the action samplers
-        venv.seed([self._next_seed(rng) for _ in range(num_envs)])
+        venv.seed([self._next_seed(rng) for _ in range(actual_num_envs)])
 
         return venv
 
