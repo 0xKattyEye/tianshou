@@ -201,18 +201,27 @@ class SubprocEnvWorker(EnvWorker):
         wait_num: int,
         timeout: float | None = None,
     ) -> list["SubprocEnvWorker"]:
+        if wait_num <= 0 or not workers:
+            return []
+        if timeout is not None and timeout < 0:
+            return []
         remain_conns = conns = [x.parent_remote for x in workers]
         ready_conns: list[connection.Connection] = []
-        remain_time, t1 = timeout, time.time()
+        deadline = None if timeout is None else time.monotonic() + timeout
         while len(remain_conns) > 0 and len(ready_conns) < wait_num:
-            if timeout:
-                remain_time = timeout - (time.time() - t1)
-                if remain_time <= 0:
-                    break
+            if deadline is None:
+                remain_time: float | None = None
+                timed_out = False
+            else:
+                remaining = deadline - time.monotonic()
+                timed_out = remaining <= 0
+                remain_time = 0.0 if timed_out else remaining
             # connection.wait hangs if the list is empty
             new_ready_conns = connection.wait(remain_conns, timeout=remain_time)  # type: ignore
             ready_conns.extend(new_ready_conns)  # type: ignore
             remain_conns = [conn for conn in remain_conns if conn not in ready_conns]  # type: ignore
+            if timed_out or (deadline is not None and time.monotonic() >= deadline):
+                break
         return [workers[conns.index(con)] for con in ready_conns]  # type: ignore
 
     def send(self, action: np.ndarray | None, **kwargs: Any) -> None:
