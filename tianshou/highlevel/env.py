@@ -256,7 +256,12 @@ class ContinuousEnvironments(Environments):
         if not state_shape:
             raise ValueError("Observation space shape is not defined")
         action_shape = env.action_space.shape
-        max_action = env.action_space.high[0]
+        max_action = float(
+            max(
+                np.max(np.abs(env.action_space.low)),
+                np.max(np.abs(env.action_space.high)),
+            ),
+        )
         return state_shape, action_shape, max_action
 
     def get_action_shape(self) -> TActionShape:
