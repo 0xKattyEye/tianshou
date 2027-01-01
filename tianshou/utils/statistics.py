@@ -112,8 +112,10 @@ class RunningMeanStd:
 
     def update(self, data_array: np.ndarray) -> None:
         """Add a batch of item into RMS with the same shape, modify mean/var/count."""
-        batch_mean, batch_var = np.mean(data_array, axis=0), np.var(data_array, axis=0)
         batch_count = len(data_array)
+        if batch_count == 0:
+            return
+        batch_mean, batch_var = np.mean(data_array, axis=0), np.var(data_array, axis=0)
 
         delta = batch_mean - self.mean
         total_count = self.count + batch_count

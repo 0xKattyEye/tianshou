@@ -1,3 +1,4 @@
+import warnings
 from decimal import Decimal
 from fractions import Fraction
 from typing import cast
@@ -116,6 +117,37 @@ def test_rms_initial_std_array(std: np.ndarray, obs: list[float]) -> None:
 def test_rms_rejects_invalid_clip_max(clip_max: float) -> None:
     with pytest.raises(ValueError, match="clip_max"):
         RunningMeanStd(clip_max=clip_max)
+
+
+def test_rms_empty_update_is_noop() -> None:
+    fresh = RunningMeanStd(mean=1.0, std=2.0)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        fresh.update(np.array([]))
+    assert fresh.mean == 1.0
+    assert fresh.var == 4.0
+    assert fresh.count == 0
+
+    rms = RunningMeanStd()
+    batch1 = np.array([[1.0, 2.0], [3.0, 4.0]], dtype=np.float32)
+    batch2 = np.array([[5.0, 6.0], [7.0, 8.0]], dtype=np.float32)
+    rms.update(batch1)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        rms.update(np.empty((0, 2), dtype=np.float32))
+    np.testing.assert_allclose(rms.mean, [2.0, 3.0])
+    np.testing.assert_allclose(rms.var, [1.0, 1.0])
+    assert rms.count == 2
+
+    # Subsequent non-empty updates and normalization remain valid
+    rms.update(batch2)
+    np.testing.assert_allclose(rms.mean, [4.0, 5.0])
+    np.testing.assert_allclose(rms.var, [5.0, 5.0])
+    assert rms.count == 4
+    normed = rms.norm(batch2)
+    assert isinstance(normed, np.ndarray)
+    assert normed.dtype == np.float32
+    np.testing.assert_allclose(normed, (batch2 - np.array([4.0, 5.0])) / np.sqrt(5.0 + rms.eps))
 
 
 def test_net() -> None:
