@@ -291,7 +291,7 @@ class SAC(
     def _check_field_validity(self) -> None:
         if not isinstance(self.policy.action_space, gym.spaces.Box):
             raise ValueError(
-                f"SACPolicy only supports gym.spaces.Box, but got {self.action_space=}."
+                f"SACPolicy only supports gym.spaces.Box, but got {self.policy.action_space=}. "
                 f"Please use DiscreteSACPolicy for discrete action spaces.",
             )
 
