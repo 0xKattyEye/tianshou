@@ -20,6 +20,16 @@ class _SetAttrWrapper(gym.Wrapper):
     def get_env_attr(self, key: str) -> Any:
         return getattr(self.env, key)
 
+    def reset(self, **kwargs: Any) -> Any:
+        if "seed" in kwargs and hasattr(self.env, "action_space"):
+            self.env.action_space.seed(kwargs["seed"])
+        return self.env.reset(**kwargs)
+
+    def seed(self, seed: int | None = None) -> Any:
+        if hasattr(self.env, "seed"):
+            return self.env.seed(seed)
+        raise AttributeError(f"'{type(self.env).__name__}' object has no attribute 'seed'")
+
 
 class RayEnvWorker(EnvWorker):
     """Ray worker used in RayVectorEnv."""
@@ -55,6 +65,8 @@ class RayEnvWorker(EnvWorker):
     def send(self, action: np.ndarray | None, **kwargs: Any) -> None:
         # self.result is actually a handle
         if action is None:
+            if "seed" in kwargs:
+                super().seed(kwargs["seed"])
             self.result = self.env.reset.remote(**kwargs)  # type: ignore
         else:
             self.result = self.env.step.remote(action)  # type: ignore
@@ -66,8 +78,14 @@ class RayEnvWorker(EnvWorker):
         super().seed(seed)
         try:
             return ray.get(self.env.seed.remote(seed))  # type: ignore
-        except (AttributeError, NotImplementedError):
-            self.env.reset.remote(seed=seed)  # type: ignore
+        except Exception as exc:
+            cause = getattr(exc, "cause", None)
+            if not isinstance(exc, (AttributeError, NotImplementedError)) and not isinstance(
+                cause,
+                (AttributeError, NotImplementedError),
+            ):
+                raise
+            ray.get(self.env.reset.remote(seed=seed))  # type: ignore
             return None
 
     def render(self, **kwargs: Any) -> Any:

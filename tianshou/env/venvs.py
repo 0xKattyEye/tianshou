@@ -218,6 +218,8 @@ class BaseVectorEnv:
         env_id = self._wrap_id(env_id)
         if self.is_async:
             self._assert_id(env_id)
+        if "seed" in kwargs and isinstance(kwargs["seed"], np.integer):
+            kwargs["seed"] = int(kwargs["seed"])
 
         # send(None) == reset() in worker
         for id in env_id:
@@ -322,7 +324,9 @@ class BaseVectorEnv:
             np.stack(info_list),
         )
 
-    def seed(self, seed: int | list[int] | None = None) -> list[list[int] | None]:
+    def seed(
+        self, seed: int | np.integer | list[int | None] | None = None
+    ) -> list[list[int] | None]:
         """Set the seed for all environments.
 
         Accept ``None``, an int (which will extend ``i`` to
@@ -333,13 +337,14 @@ class BaseVectorEnv:
             which a reproducer pass to "seed".
         """
         self._assert_is_not_closed()
-        seed_list: list[None] | list[int]
+        seed_list: list[int | None]
         if seed is None:
-            seed_list = [seed] * self.env_num
-        elif isinstance(seed, int):
-            seed_list = [seed + i for i in range(self.env_num)]
+            seed_list = [None] * self.env_num
+        elif isinstance(seed, (int, np.integer)):
+            base_seed = int(seed)
+            seed_list = [base_seed + i for i in range(self.env_num)]
         else:
-            seed_list = seed
+            seed_list = [None if s is None else int(s) for s in seed]
         return [w.seed(s) for w, s in zip(self.workers, seed_list, strict=True)]
 
     def render(self, **kwargs: Any) -> list[Any]:

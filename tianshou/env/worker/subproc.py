@@ -74,6 +74,11 @@ def _setup_buf(space: gym.Space, ctx: BaseContext) -> dict | tuple | ShArray:
     return ShArray(space.dtype, space.shape, ctx)  # type: ignore
 
 
+def _seed_env_action_space(env: gym.Env, kwargs: dict[str, Any]) -> None:
+    if "seed" in kwargs and hasattr(env, "action_space"):
+        env.action_space.seed(seed=kwargs["seed"])
+
+
 def _worker(
     parent: connection.Connection,
     p: connection.Connection,
@@ -111,6 +116,7 @@ def _worker(
                     env_return = (None, *env_return[1:])
                 p.send(env_return)
             elif cmd == "reset":
+                _seed_env_action_space(env, data)
                 obs, info = env.reset(**data)
                 if obs_bufs is not None:
                     _encode_obs(obs, obs_bufs)

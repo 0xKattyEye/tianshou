@@ -56,7 +56,10 @@ class VectorEnvWrapper(BaseVectorEnv):
     ) -> gym_new_venv_step_type:
         return self.venv.step(action, id)
 
-    def seed(self, seed: int | list[int] | None = None) -> list[list[int] | None]:
+    def seed(
+        self,
+        seed: int | np.integer | list[int | None] | None = None,
+    ) -> list[list[int] | None]:
         return self.venv.seed(seed)
 
     def render(self, **kwargs: Any) -> list[Any]:

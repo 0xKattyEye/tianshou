@@ -36,6 +36,8 @@ class DummyEnvWorker(EnvWorker):
 
     def send(self, action: np.ndarray | None, **kwargs: Any) -> None:
         if action is None:
+            if "seed" in kwargs:
+                super().seed(kwargs["seed"])
             self.result = self.env.reset(**kwargs)
         else:
             self.result = self.env.step(action)  # type: ignore
