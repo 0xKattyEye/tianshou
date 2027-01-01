@@ -241,6 +241,34 @@ def test_in_train_mode() -> None:
     assert not module.training
 
 
+def test_torch_train_mode_preserves_mixed_submodule_modes() -> None:
+    def training_flags(seq: nn.Sequential) -> list[bool]:
+        return [seq.training, *(child.training for child in seq.children())]
+
+    module = nn.Sequential(nn.Linear(3, 4), nn.BatchNorm1d(4), nn.Dropout(0.5))
+    module.train()
+    module[1].eval()
+    module[2].eval()
+
+    with torch_train_mode(module, enabled=False):
+        assert training_flags(module) == [False, False, False, False]
+
+    assert training_flags(module) == [True, True, False, False]
+
+    with torch_train_mode(module, enabled=True):
+        assert training_flags(module) == [True, True, True, True]
+
+    assert training_flags(module) == [True, True, False, False]
+
+    def raise_inside_context() -> None:
+        with torch_train_mode(module, enabled=False):
+            raise RuntimeError("boom")
+
+    with pytest.raises(RuntimeError, match="boom"):
+        raise_inside_context()
+    assert training_flags(module) == [True, True, False, False]
+
+
 class TestCreateActionDistribution:
     @classmethod
     def setup_class(cls) -> None:

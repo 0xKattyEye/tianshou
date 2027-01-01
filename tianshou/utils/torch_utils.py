@@ -14,12 +14,13 @@ if TYPE_CHECKING:
 @contextmanager
 def torch_train_mode(module: nn.Module, enabled: bool = True) -> Iterator[None]:
     """Temporarily switch to `module.training=enabled`, affecting things like `BatchNormalization`."""
-    original_mode = module.training
+    original_modes = {submodule: submodule.training for submodule in module.modules()}
     try:
         module.train(enabled)
         yield
     finally:
-        module.train(original_mode)
+        for submodule, was_training in original_modes.items():
+            submodule.training = was_training
 
 
 @contextmanager
