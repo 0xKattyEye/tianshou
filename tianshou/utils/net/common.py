@@ -672,24 +672,53 @@ def get_dict_state_decorator(
         this list order.
     :returns: a 2-items tuple ``decorator_fn`` and ``new_state_shape``
     """
-    original_shape = state_shape
     flat_state_shapes = []
+    expected_shapes: list[tuple[int, ...]] = []
     for k in keys:
-        flat_state_shapes.append(int(np.prod(state_shape[k])))
+        shape = state_shape[k]
+        flat_state_shapes.append(int(np.prod(shape)))
+        expected_shapes.append(
+            (int(shape),) if isinstance(shape, (int, np.integer)) else tuple(shape),
+        )
     new_state_shape = sum(flat_state_shapes)
 
     def preprocess_obs(obs: Batch | dict | torch.Tensor | np.ndarray) -> torch.Tensor:
-        if isinstance(obs, dict) or (isinstance(obs, Batch) and keys[0] in obs):
-            if original_shape[keys[0]] == obs[keys[0]].shape:
+        if isinstance(obs, dict) or (isinstance(obs, Batch) and len(keys) > 0 and keys[0] in obs):
+            if not keys:
+                return torch.empty(0, dtype=torch.float32)
+            obs_shapes = [np.shape(obs[k]) for k in keys]
+            is_unbatched_key = [
+                obs_shape == expected_shape or (flat_shape == 1 and obs_shape == ())
+                for obs_shape, expected_shape, flat_shape in zip(
+                    obs_shapes,
+                    expected_shapes,
+                    flat_state_shapes,
+                    strict=True,
+                )
+            ]
+            if all(is_unbatched_key):
                 # No batch dim
-                new_obs = torch.Tensor([obs[k] for k in keys]).flatten()
-                # new_obs = torch.Tensor([obs[k] for k in keys]).reshape(1, -1)
-            else:
-                bsz = obs[keys[0]].shape[0]
-                new_obs = torch.cat([torch.Tensor(obs[k].reshape(bsz, -1)) for k in keys], dim=1)
-        else:
-            new_obs = torch.Tensor(obs)
-        return new_obs
+                return torch.cat(
+                    [torch.as_tensor(obs[k], dtype=torch.float32).reshape(-1) for k in keys],
+                    dim=0,
+                )
+            batched_shapes = [
+                obs_shape
+                for obs_shape, unbatched in zip(obs_shapes, is_unbatched_key, strict=True)
+                if not unbatched
+            ]
+            batch_sizes = {obs_shape[0] for obs_shape in batched_shapes}
+            if len(batch_sizes) != 1:
+                raise ValueError(
+                    f"Inconsistent batch sizes across observation keys {list(keys)}: "
+                    f"got shapes {obs_shapes}.",
+                )
+            bsz = next(iter(batch_sizes))
+            return torch.cat(
+                [torch.as_tensor(obs[k], dtype=torch.float32).reshape(bsz, -1) for k in keys],
+                dim=1,
+            )
+        return torch.Tensor(obs)
 
     @no_type_check
     def decorator_fn(net_class):
