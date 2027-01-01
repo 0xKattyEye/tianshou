@@ -173,8 +173,17 @@ class EpisodicLifeEnv(gym.Wrapper):
             obs, info, self._return_info = _parse_reset_result(self.env.reset(**kwargs))
         else:
             # no-op step to advance from terminal/lost life state
-            step_result = self.env.step(0)
-            obs, info = step_result[0], step_result[-1]
+            step_result: tuple[Any, ...] = self.env.step(0)
+            if len(step_result) == 4:
+                obs, _, done, info = step_result
+                self._return_info = False
+            else:
+                obs, _, term, trunc, info = step_result
+                done = term or trunc
+                self._return_info = True
+            self.was_real_done = done
+            if done:
+                obs, info, self._return_info = _parse_reset_result(self.env.reset(**kwargs))
         assert hasattr(self.env.unwrapped, "ale")
         self.lives = self.env.unwrapped.ale.lives()
         if self._return_info:
@@ -196,9 +205,15 @@ class FireResetEnv(gym.Wrapper):
         assert env.unwrapped.get_action_meanings()[1] == "FIRE"
         assert len(env.unwrapped.get_action_meanings()) >= 3
 
-    def reset(self, **kwargs: Any) -> tuple[Any, dict]:
+    def reset(self, **kwargs: Any) -> tuple[Any, dict[str, Any]]:
         _, _, return_info = _parse_reset_result(self.env.reset(**kwargs))
-        obs = self.env.step(1)[0]
+        step_result: tuple[Any, ...] = self.env.step(1)
+        if len(step_result) == 4:
+            obs, _, _, info = step_result
+        else:
+            obs, _, _, _, info = step_result
+        if return_info:
+            return obs, info
         return obs, {}
 
 
