@@ -182,6 +182,88 @@ def test_net() -> None:
     assert list(net(data, act).shape) == [bsz, 1]
 
 
+def test_mlp_accepts_sequence_norm_and_activation() -> None:
+    mlp = MLP(
+        input_dim=3,
+        output_dim=2,
+        hidden_sizes=(4, 5),
+        norm_layer=(nn.LayerNorm, None),
+        activation=(nn.ReLU, nn.Tanh),
+    )
+    layer_types = [type(m) for m in mlp.model]
+    assert layer_types == [nn.Linear, nn.LayerNorm, nn.ReLU, nn.Linear, nn.Tanh, nn.Linear]
+    assert mlp(torch.rand(7, 3)).shape == (7, 2)
+
+    # Shared tuple/dict args still apply across all hidden layers when using tuple layer specs.
+    mlp_shared = MLP(
+        input_dim=3,
+        output_dim=2,
+        hidden_sizes=(4, 5),
+        norm_layer=(nn.LayerNorm, nn.BatchNorm1d),
+        norm_args={"eps": 1e-4},
+        activation=(nn.LeakyReLU, nn.ELU),
+        act_args=(0.1,),
+    )
+    norm_layers = [m for m in mlp_shared.model if isinstance(m, nn.LayerNorm | nn.BatchNorm1d)]
+    assert len(norm_layers) == 2
+    assert all(layer.eps == pytest.approx(1e-4) for layer in norm_layers)
+    activations = [m for m in mlp_shared.model if isinstance(m, nn.LeakyReLU | nn.ELU)]
+    assert isinstance(activations[0], nn.LeakyReLU)
+    assert isinstance(activations[1], nn.ELU)
+    assert activations[0].negative_slope == pytest.approx(0.1)
+    assert activations[1].alpha == pytest.approx(0.1)
+
+    # Per-layer list args work with tuple layer specs (both positional tuples and keyword dicts).
+    mlp_per_layer = MLP(
+        input_dim=3,
+        output_dim=2,
+        hidden_sizes=(4, 5),
+        norm_layer=(nn.LayerNorm, nn.BatchNorm1d),
+        norm_args=[{"eps": 1e-5}, {"momentum": 0.2}],
+        activation=(nn.LeakyReLU, nn.ELU),
+        act_args=[(0.2,), (0.5,)],
+    )
+    assert mlp_per_layer.model[1].eps == pytest.approx(1e-5)
+    assert mlp_per_layer.model[4].momentum == pytest.approx(0.2)
+    assert isinstance(mlp_per_layer.model[2], nn.LeakyReLU)
+    assert isinstance(mlp_per_layer.model[5], nn.ELU)
+    assert mlp_per_layer.model[2].negative_slope == pytest.approx(0.2)
+    assert mlp_per_layer.model[5].alpha == pytest.approx(0.5)
+
+    mlp_dict_args = MLP(
+        input_dim=3,
+        output_dim=2,
+        hidden_sizes=(4, 5),
+        activation=(nn.LeakyReLU, nn.ELU),
+        act_args=[{"negative_slope": 0.3}, {"alpha": 0.7}],
+    )
+    assert isinstance(mlp_dict_args.model[1], nn.LeakyReLU)
+    assert isinstance(mlp_dict_args.model[3], nn.ELU)
+    assert mlp_dict_args.model[1].negative_slope == pytest.approx(0.3)
+    assert mlp_dict_args.model[3].alpha == pytest.approx(0.7)
+
+    # Net forwards tuple norm_layer/activation to MLP.
+    net = Net(
+        state_shape=(3,),
+        action_shape=(2,),
+        hidden_sizes=(4, 5),
+        norm_layer=(nn.LayerNorm, None),
+        activation=(nn.ReLU, nn.Tanh),
+    )
+    logits, _ = net(torch.rand(6, 3))
+    assert logits.shape == (6, 2)
+
+    # Mismatched sequence length raises AssertionError.
+    with pytest.raises(AssertionError):
+        MLP(input_dim=3, hidden_sizes=(4, 5), activation=(nn.ReLU,))
+    with pytest.raises(AssertionError):
+        MLP(input_dim=3, hidden_sizes=(4, 5), norm_layer=(nn.LayerNorm,))
+
+    # Strings and bytes must not be unpacked as module sequences.
+    with pytest.raises(TypeError):
+        MLP(input_dim=3, hidden_sizes=(4, 5), activation="ab")  # type: ignore[arg-type]
+
+
 def test_continuous_actor_probabilistic_passes_on_recurrent_state() -> None:
     """Stepping through a sequence with the returned state matches running it all at once."""
     actor = ContinuousActorProbabilistic(

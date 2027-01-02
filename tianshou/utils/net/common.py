@@ -87,6 +87,30 @@ class ModuleWithVectorOutputAdapter(ModuleWithVectorOutput):
         return self.module(*args, **kwargs)
 
 
+_STR_OR_BYTES: tuple[type, ...] = (str, bytes)
+
+
+def _resolve_layer_spec(
+    layer: ModuleType | Sequence[ModuleType | None] | None,
+    args: ArgsType | None,
+    num_layers: int,
+) -> tuple[list[ModuleType | None], list[tuple[Any, ...] | dict[Any, Any] | None]]:
+    if layer is None:
+        return [None] * num_layers, [None] * num_layers
+    if isinstance(layer, Sequence):
+        if isinstance(layer, _STR_OR_BYTES):
+            raise TypeError(
+                f"Expected a module class or sequence of module classes, got {type(layer).__name__}.",
+            )
+        assert len(layer) == num_layers
+        layer_list = list(layer)
+        if isinstance(args, list):
+            assert len(args) == num_layers
+            return layer_list, cast(list[tuple[Any, ...] | dict[Any, Any] | None], args)
+        return layer_list, [cast(tuple[Any, ...] | dict[Any, Any] | None, args)] * num_layers
+    return [layer] * num_layers, [cast(tuple[Any, ...] | dict[Any, Any] | None, args)] * num_layers
+
+
 class MLP(ModuleWithVectorOutput):
     """A multilayer perceptron with optional normalization and activation on hidden layers.
 
@@ -94,7 +118,7 @@ class MLP(ModuleWithVectorOutput):
     The optional output projection is linear.
 
     For ``norm_layer`` and ``activation``, pass one module class for all hidden layers or
-    a list of classes matching ``hidden_sizes``. Only the list form accepts a matching
+    a sequence of classes matching ``hidden_sizes``. Only the sequence form accepts a matching
     list of constructor arguments, one tuple or dict per layer. A single tuple or
     dict applies to all hidden layers.
     """
@@ -105,9 +129,9 @@ class MLP(ModuleWithVectorOutput):
         input_dim: int,
         output_dim: int = 0,
         hidden_sizes: Sequence[int] = (),
-        norm_layer: ModuleType | Sequence[ModuleType] | None = None,
+        norm_layer: ModuleType | Sequence[ModuleType | None] | None = None,
         norm_args: ArgsType | None = None,
-        activation: ModuleType | Sequence[ModuleType] | None = nn.ReLU,
+        activation: ModuleType | Sequence[ModuleType | None] | None = nn.ReLU,
         act_args: ArgsType | None = None,
         linear_layer: TLinearLayer = nn.Linear,
         flatten_input: bool = True,
@@ -126,36 +150,16 @@ class MLP(ModuleWithVectorOutput):
         :param linear_layer: callable that builds a linear layer from its input and output widths.
         :param flatten_input: whether to flatten all dimensions after the batch dimension.
         """
-        if norm_layer:
-            if isinstance(norm_layer, list):
-                assert len(norm_layer) == len(hidden_sizes)
-                norm_layer_list = norm_layer
-                if isinstance(norm_args, list):
-                    assert len(norm_args) == len(hidden_sizes)
-                    norm_args_list = norm_args
-                else:
-                    norm_args_list = [norm_args for _ in range(len(hidden_sizes))]
-            else:
-                norm_layer_list = [norm_layer for _ in range(len(hidden_sizes))]
-                norm_args_list = [norm_args for _ in range(len(hidden_sizes))]
-        else:
-            norm_layer_list = [None] * len(hidden_sizes)
-            norm_args_list = [None] * len(hidden_sizes)
-        if activation:
-            if isinstance(activation, list):
-                assert len(activation) == len(hidden_sizes)
-                activation_list = activation
-                if isinstance(act_args, list):
-                    assert len(act_args) == len(hidden_sizes)
-                    act_args_list = act_args
-                else:
-                    act_args_list = [act_args for _ in range(len(hidden_sizes))]
-            else:
-                activation_list = [activation for _ in range(len(hidden_sizes))]
-                act_args_list = [act_args for _ in range(len(hidden_sizes))]
-        else:
-            activation_list = [None] * len(hidden_sizes)
-            act_args_list = [None] * len(hidden_sizes)
+        norm_layer_list, norm_args_list = _resolve_layer_spec(
+            norm_layer,
+            norm_args,
+            len(hidden_sizes),
+        )
+        activation_list, act_args_list = _resolve_layer_spec(
+            activation,
+            act_args,
+            len(hidden_sizes),
+        )
         hidden_sizes = [input_dim, *list(hidden_sizes)]
         model = []
         for in_dim, out_dim, norm, norm_args, activ, act_args in zip(
@@ -285,9 +289,9 @@ class Net(ActionReprNetWithVectorOutput[Any]):
         state_shape: int | Sequence[int],
         action_shape: TActionShape = 0,
         hidden_sizes: Sequence[int] = (),
-        norm_layer: ModuleType | Sequence[ModuleType] | None = None,
+        norm_layer: ModuleType | Sequence[ModuleType | None] | None = None,
         norm_args: ArgsType | None = None,
-        activation: ModuleType | Sequence[ModuleType] | None = nn.ReLU,
+        activation: ModuleType | Sequence[ModuleType | None] | None = nn.ReLU,
         act_args: ArgsType | None = None,
         softmax: bool = False,
         concat: bool = False,
